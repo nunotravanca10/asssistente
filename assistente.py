@@ -19,6 +19,9 @@ import requests
 from msal import PublicClientApplication, SerializableTokenCache
 from google import genai
 from winotify import Notification
+import logging
+
+log = logging.getLogger("assistente")
 
 # --- CAMINHOS E CONFIGURAÇÃO ---
 if getattr(sys, "frozen", False):
@@ -273,6 +276,8 @@ def fetch_graph_data(token, days: int = 7):
         "&$select=subject,sender,bodyPreview,receivedDateTime,isRead,webLink,parentFolderId"
     )
     mail_resp = requests.get(mail_url, headers=headers, timeout=15)
+    if not mail_resp.ok:
+        log.warning("Graph: falha ao obter emails (HTTP %s): %s", mail_resp.status_code, mail_resp.text[:200])
     raw_mails = mail_resp.json().get("value", []) if mail_resp.ok else []
 
     mail_res = []
@@ -379,6 +384,7 @@ def fetch_infracontrol_issues(user_email: str = INFRACONTROL_USER_EMAIL) -> list
             timeout=18,
         )
         if not resp.ok:
+            log.warning("Infracontrol: HTTP %s ao listar ocorrências (credenciais em INFRACONTROL_USER/PASS?)", resp.status_code)
             return []
 
         root = ET.fromstring(resp.text)
@@ -434,7 +440,7 @@ def fetch_infracontrol_issues(user_email: str = INFRACONTROL_USER_EMAIL) -> list
         livres = sorted([x for x in issues if x["scope"] != "minhas"], key=lambda x: x.get("createdRaw", ""), reverse=True)
         return minhas + livres
     except Exception as e:
-        print(f"[Infracontrol] Aviso ao obter ocorrências: {e}")
+        log.exception("Infracontrol: erro ao obter ocorrências")
         return []
 
 
@@ -494,6 +500,7 @@ def fetch_weather_data(lat: float = 38.9819, lon: float = -8.8108, location_name
     try:
         r = requests.get(url, timeout=10)
         if r.status_code != 200:
+            log.warning("Meteorologia: HTTP %s do Open-Meteo", r.status_code)
             return {}
         raw = r.json()
         cur = raw.get("current", {})
@@ -744,10 +751,12 @@ def analyze_with_gemini(emails, events, gemini_api_key: str, infracontrol=None) 
                 config={"response_mime_type": "application/json"},
             )
             break
-        except Exception:
+        except Exception as e:
+            log.warning("Gemini: modelo %s falhou: %s", model_name, e)
             continue
 
     if not response:
+        log.error("Gemini: todos os modelos falharam; a usar análise local (verifica a chave e os nomes em GEMINI_MODELS)")
         return _fallback_analysis(emails, events, infracontrol)
 
     try:
@@ -769,6 +778,7 @@ def analyze_with_gemini(emails, events, gemini_api_key: str, infracontrol=None) 
             summary = summary or fb_summary
         return actions, summary
     except Exception:
+        log.exception("Gemini: resposta inválida; a usar análise local")
         return _fallback_analysis(emails, events, infracontrol)
 
 

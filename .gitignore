@@ -22,3 +22,6 @@ estado_windows_updates.json
 historico_conversa/
 scratch/
 *.zip
+
+# Logs
+*.log

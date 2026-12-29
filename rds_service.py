@@ -863,6 +863,8 @@ def start_rds_server(port=PORT, auto_sync=False):
     return server
 
 if __name__ == "__main__":
+    from log_config import setup_logging
+    setup_logging("rds_service")
     start_rds_server(auto_sync=False)
     print("A correr serviço local RDS (sincronização a pedido via botão). Pressione Ctrl+C para sair.")
     try:

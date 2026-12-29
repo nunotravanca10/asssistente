@@ -64,3 +64,10 @@ Este projeto está guardado no **OneDrive** (`C:\Users\nuno.oliveira\OneDrive\Ap
 - Variáveis de ambiente usadas: `INFRACONTROL_USER`, `INFRACONTROL_PASS`, `SWITCH_USER`, `SWITCH_PASS`, `GEMINI_API_KEY`.
 - O serviço local (porta 8765) e a consola (porta 5050) ouvem só em `127.0.0.1` e recusam pedidos de outros sites. Para expor na rede: `RDS_BIND_HOST` / `CONSOLA_BIND_HOST` (não recomendado sem autenticação).
 - Comandos aos switches limitam-se a `show ...`.
+
+## 5. Logs
+
+Os erros e mensagens do programa ficam em `%LOCALAPPDATA%\AssistenteCMB\logs\` (`assistente.log` e `rds_service.log`), fora do OneDrive. Rodam a 1 MB (5 ficheiros). Passwords, tokens e chaves são ocultados. Para mudar a pasta: variável `ASSISTENTE_LOG_DIR`.
+
+Para ver em direto: `Get-Content "$env:LOCALAPPDATA\AssistenteCMB\logs\assistente.log" -Wait -Tail 30`
+

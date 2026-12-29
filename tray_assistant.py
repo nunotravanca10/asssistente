@@ -11,6 +11,11 @@ if not getattr(sys, "frozen", False):
 
 import time
 import threading
+import logging
+from log_config import setup_logging
+
+setup_logging("assistente")
+log = logging.getLogger("tray")
 from PIL import Image, ImageDraw
 import pystray
 from pystray import MenuItem as item
@@ -50,7 +55,7 @@ def worker_loop():
             print("[Systray] A verificar novos emails e reuniões...")
             run_routine(open_web=False)
         except Exception as e:
-            print(f"[Erro no ciclo]: {e}")
+            log.exception("Erro no ciclo de verificação")
 
         # Espera o intervalo sem bloquear a terminação imediata
         for _ in range(CHECK_INTERVAL_SECONDS):
