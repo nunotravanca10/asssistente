@@ -16,6 +16,10 @@ except Exception:
 from sync_real_rds import fetch_live_rds
 from apply_real_rds import apply_real_rds
 
+from env_local import load_env_file
+
+load_env_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
 PORT = 8765
 BIND_HOST = os.getenv("RDS_BIND_HOST", "127.0.0.1")
 ALLOWED_ORIGINS = {

@@ -29,6 +29,10 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+from env_local import load_env_file
+
+load_env_file(os.path.join(BASE_DIR, ".env"))
+
 CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 WEEKLY_HTML_FILE = os.path.join(BASE_DIR, "resumo_semanal.html")
 # Nota: "offline_access" é reservado no MSAL e adicionado automaticamente
@@ -506,17 +510,22 @@ def fetch_weather_data(lat: float = 38.9819, lon: float = -8.8108, location_name
         cur = raw.get("current", {})
         c_cond, c_icon = _wmo_info(cur.get("weather_code"))
 
-        aqi_val = 28
+        aqi_val = None  # None = sem dados (nunca inventar um valor)
         try:
             ra = requests.get(aqi_url, timeout=5)
             if ra.status_code == 200:
                 acur = ra.json().get("current", {})
                 if acur.get("european_aqi") is not None:
                     aqi_val = int(round(acur["european_aqi"]))
-        except Exception:
-            pass
+            else:
+                log.warning("Qualidade do ar: HTTP %s do Open-Meteo", ra.status_code)
+        except Exception as e:
+            log.warning("Qualidade do ar indisponível: %s", e)
 
-        if aqi_val <= 25:
+        if aqi_val is None:
+            aqi_label = "Indisponível"
+            aqi_desc = "Sem dados de qualidade do ar neste momento."
+        elif aqi_val <= 25:
             aqi_label = "Boa"
             aqi_desc = "A qualidade do ar é excelente e ideal para atividades ao ar livre sem restrições."
         elif aqi_val <= 50:
@@ -546,9 +555,9 @@ def fetch_weather_data(lat: float = 38.9819, lon: float = -8.8108, location_name
                 cur_idx = idx
                 break
 
-        dew_point = h_dew[cur_idx] if cur_idx < len(h_dew) else 10.0
-        vis_km = round((h_vis[cur_idx] if cur_idx < len(h_vis) else 10000) / 1000.0, 1)
-        uv_now = round(h_uv[cur_idx] if cur_idx < len(h_uv) else 1)
+        dew_point = h_dew[cur_idx] if cur_idx < len(h_dew) else None
+        vis_km = round(h_vis[cur_idx] / 1000.0, 1) if cur_idx < len(h_vis) and h_vis[cur_idx] is not None else None
+        uv_now = round(h_uv[cur_idx]) if cur_idx < len(h_uv) and h_uv[cur_idx] is not None else None
 
         daily = raw.get("daily", {})
         d_dates = daily.get("time", [])
@@ -562,8 +571,8 @@ def fetch_weather_data(lat: float = 38.9819, lon: float = -8.8108, location_name
         d_sunset = daily.get("sunset", [])
         d_uvmax = daily.get("uv_index_max", [])
 
-        sunrise_today = d_sunrise[0][11:16] if d_sunrise and len(d_sunrise[0]) >= 16 else "07:08"
-        sunset_today = d_sunset[0][11:16] if d_sunset and len(d_sunset[0]) >= 16 else "17:30"
+        sunrise_today = d_sunrise[0][11:16] if d_sunrise and len(d_sunrise[0]) >= 16 else None
+        sunset_today = d_sunset[0][11:16] if d_sunset and len(d_sunset[0]) >= 16 else None
 
         current_data = {
             "temp": cur.get("temperature_2m", 0),
@@ -571,8 +580,8 @@ def fetch_weather_data(lat: float = 38.9819, lon: float = -8.8108, location_name
             "humidity": cur.get("relative_humidity_2m", 0),
             "wind_speed": cur.get("wind_speed_10m", 0),
             "wind_dir": _wind_dir_cardinal(cur.get("wind_direction_10m")),
-            "pressure": round(cur.get("surface_pressure", 1016)),
-            "dew_point": round(dew_point, 1),
+            "pressure": round(cur["surface_pressure"]) if cur.get("surface_pressure") is not None else None,
+            "dew_point": round(dew_point, 1) if dew_point is not None else None,
             "visibility_km": vis_km,
             "uv_index": uv_now,
             "sunrise": sunrise_today,
