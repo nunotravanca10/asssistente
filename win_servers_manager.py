@@ -10,6 +10,7 @@ import time
 import sqlite3
 import smtplib
 import subprocess
+import logging
 import threading
 from email.mime.text import MIMEText
 from datetime import datetime
@@ -133,6 +134,10 @@ def init_db():
         c.execute("ALTER TABLE tasks ADD COLUMN updates_summary TEXT DEFAULT '[]'")
     except sqlite3.OperationalError:
         pass
+    try:
+        c.execute("ALTER TABLE tasks ADD COLUMN pid INTEGER")
+    except sqlite3.OperationalError:
+        pass
 
     c.execute("""CREATE TABLE IF NOT EXISTS servers (
         hostname TEXT PRIMARY KEY,
@@ -154,6 +159,58 @@ def init_db():
                       (s["hostname"], s["ip"], s["os"], s["winrm"]))
     conn.commit()
     conn.close()
+    close_orphan_tasks()
+
+
+def _pid_alive(pid):
+    """True se o processo existe (Windows: OpenProcess, nunca os.kill, que mataria o processo)."""
+    if not pid:
+        return False
+    if pid == os.getpid():
+        return True
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(h)
+
+
+def close_orphan_tasks():
+    """Tarefas 'Running' cujo processo já não existe (serviço reiniciado) ficavam presas para sempre.
+    Marca-as como Failed. Sem pid registado (linhas antigas): só se tiverem mais de 70 min (limite da instalação: 65 min)."""
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        rows = conn.execute("SELECT id, pid, start_time FROM tasks WHERE status='Running'").fetchall()
+        now = datetime.now()
+        for tid, pid, start in rows:
+            if pid:
+                orphan = not _pid_alive(pid)
+            else:
+                try:
+                    orphan = (now - datetime.strptime(start, "%Y-%m-%d %H:%M")).total_seconds() > 70 * 60
+                except Exception:
+                    orphan = True
+            if orphan:
+                conn.execute(
+                    "UPDATE tasks SET status='Failed', duration='interrompida', "
+                    "output=COALESCE(output,'') || char(10) || '[INTERROMPIDA] O serviço foi reiniciado ou terminou antes de a tarefa acabar. Voltar a executar.' "
+                    "WHERE id=?", (tid,))
+        conn.commit()
+        conn.close()
+    except Exception:
+        log_orphan = logging.getLogger("assistente")
+        log_orphan.exception("close_orphan_tasks falhou")
 
 def get_servers():
     init_db()
@@ -192,8 +249,8 @@ def create_and_run_task(template_name, target="ALL", user_name="Nuno Oliveira", 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("INSERT INTO tasks (template_name, target, status, user_name, start_time, duration, output, updates_summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-              (template_name, target, "Running", user_name, now_str, "running...", "A iniciar execução PowerShell...", "[]"))
+    c.execute("INSERT INTO tasks (template_name, target, status, user_name, start_time, duration, output, updates_summary, pid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              (template_name, target, "Running", user_name, now_str, "running...", "A iniciar execução PowerShell...", "[]", os.getpid()))
     task_id = c.lastrowid
     conn.commit()
     conn.close()
@@ -204,7 +261,21 @@ def create_and_run_task(template_name, target="ALL", user_name="Nuno Oliveira", 
     except Exception:
         pass
 
-    t = threading.Thread(target=run_ps_task, args=(task_id, template_name, target, send_email, False, recipient_email), daemon=True)
+    def _safe_run():
+        try:
+            run_ps_task(task_id, template_name, target, send_email, False, recipient_email)
+        except Exception as e:
+            logging.getLogger("assistente").exception("tarefa %s falhou", task_id)
+            try:
+                cn = sqlite3.connect(DB_PATH)
+                cn.execute("UPDATE tasks SET status='Failed', duration='erro', output=COALESCE(output,'') || char(10) || ? WHERE id=?",
+                           (f"[ERRO] {type(e).__name__}: {e}", task_id))
+                cn.commit()
+                cn.close()
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_safe_run, daemon=True)
     t.start()
     return task_id
 
