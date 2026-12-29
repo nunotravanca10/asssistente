@@ -10,7 +10,7 @@ Este projeto está guardado no **OneDrive** (`C:\Users\nuno.oliveira\OneDrive\Ap
   - `dist\tray_assistant.exe`
   - `dist\config.json` (configuração lida pelo `.exe`)
 - **Código-fonte Python:**
-  - `tray_assistant.py` — Aplicação principal que fica na bandeja do relógio do Windows (Systray) e verifica novos emails/eventos a cada 30 minutos.
+  - `tray_assistant.py` — Aplicação principal que fica na bandeja do relógio do Windows (Systray) e verifica novos emails/eventos a cada 5 minutos.
   - `assistente.py` — Lógica de autenticação Microsoft Graph (MSAL), janela gráfica (`tkinter`) para introduzir credenciais, análise com Gemini (`gemini-2.5-flash`) e notificações nativas (`winotify`).
   - `config.json` — Ficheiro onde ficam guardados o `client_id`, `tenant_id` e `gemini_api_key`.
   - `token_cache.bin` — Cache automática do token Microsoft 365 (criado após o primeiro login).
@@ -55,3 +55,12 @@ Este projeto está guardado no **OneDrive** (`C:\Users\nuno.oliveira\OneDrive\Ap
    .\.venv\Scripts\pyinstaller.exe --noconsole --onefile tray_assistant.py
    ```
 
+
+---
+
+## 4. Segurança e configuração
+
+- `config.json`, `consola_win_servers/config_email.json` e `token_cache.bin` **não** vão para o Git. Usa `config.example.json` e `config_email.example.json` como modelo.
+- Variáveis de ambiente usadas: `INFRACONTROL_USER`, `INFRACONTROL_PASS`, `SWITCH_USER`, `SWITCH_PASS`, `GEMINI_API_KEY`.
+- O serviço local (porta 8765) e a consola (porta 5050) ouvem só em `127.0.0.1` e recusam pedidos de outros sites. Para expor na rede: `RDS_BIND_HOST` / `CONSOLA_BIND_HOST` (não recomendado sem autenticação).
+- Comandos aos switches limitam-se a `show ...`.
