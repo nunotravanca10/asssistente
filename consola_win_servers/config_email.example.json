@@ -1,0 +1,10 @@
+{
+  "smtp_server": "smtp.office365.com",
+  "smtp_port": 587,
+  "email_from": "noreply@exemplo.pt",
+  "smtp_user": "noreply@exemplo.pt",
+  "smtp_pass": "COLOCA_AQUI_A_PASSWORD",
+  "email_to": "destino@exemplo.pt",
+  "auto_schedule_hour": "08:00",
+  "auto_schedule_enabled": true
+}

@@ -1,0 +1,24 @@
+# Ambiente e builds
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.exe
+*.spec.bak
+
+# Segredos e dados locais (NUNCA enviar)
+config.json
+**/config_email.json
+token_cache.bin
+*.db
+.env
+
+# Ficheiros gerados / dados reais
+resumo_semanal.html
+temp_test.js
+real_alcatel_vlans.json
+estado_windows_updates.json
+historico_conversa/
+scratch/
+*.zip

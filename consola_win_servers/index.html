@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <title>Infraestrutura Windows - Semaphore UI</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { display: flex; height: 100vh; background: #f5f7f9; color: #333; }
+    .sidebar { width: 230px; background: #222b36; color: #cfd8dc; display: flex; flex-direction: column; }
+    .brand { padding: 18px 16px; background: #1b222c; border-bottom: 1px solid #2e3947; display: flex; align-items: center; gap: 10px; }
+    .brand-icon { width: 28px; height: 28px; border-radius: 50%; background: #2196f3; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+    .brand-title { font-weight: 600; font-size: 14px; color: #fff; }
+    .brand-sub { font-size: 11px; color: #90a4ae; }
+    .nav { padding: 10px 0; flex: 1; }
+    .nav-item { padding: 11px 18px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: 0.15s; }
+    .nav-item:hover { background: #2c3746; color: #fff; }
+    .nav-item.active { background: #2c3746; color: #fff; border-left: 3px solid #2196f3; font-weight: 600; }
+    .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { background: #fff; padding: 16px 24px 0 24px; border-bottom: 1px solid #e0e6ed; }
+    .topbar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .topbar h1 { font-size: 20px; font-weight: 500; color: #263238; }
+    .tabs { display: flex; gap: 24px; }
+    .tab { padding-bottom: 10px; font-size: 12px; font-weight: 600; color: #78909c; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; }
+    .tab.active { color: #1976d2; border-bottom: 2px solid #1976d2; }
+    .content { padding: 20px 24px; overflow-y: auto; flex: 1; }
+    .card { background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 12px 16px; font-size: 11px; color: #78909c; border-bottom: 1px solid #eceff1; text-transform: uppercase; }
+    td { padding: 12px 16px; border-bottom: 1px solid #f1f4f6; vertical-align: top; }
+    tr:hover { background: #fafbfc; }
+    .task-link { color: #1976d2; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .task-sub { font-size: 11px; color: #90a4ae; margin-top: 2px; }
+    .updates-box { margin-top: 8px; background: #fff8e1; border-left: 3px solid #ff9800; padding: 8px 12px; border-radius: 3px; font-size: 12px; }
+    .updates-server { margin-bottom: 6px; }
+    .updates-server:last-child { margin-bottom: 0; }
+    .updates-server strong { color: #e65100; }
+    .updates-list { margin-left: 16px; margin-top: 2px; color: #37474f; font-size: 11.5px; }
+    .badge { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; color: #fff; }
+    .badge.Success { background: #4caf50; }
+    .badge.Failed { background: #e53935; }
+    .badge.Running { background: #fb8c00; }
+    .btn { background: #1976d2; color: #fff; border: none; padding: 8px 14px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: #1565c0; }
+    .btn-green { background: #43a047; }
+    .btn-green:hover { background: #2e7d32; }
+    .btn-sm { padding: 5px 10px; font-size: 11px; }
+    .form-grid { padding: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 720px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 12px; font-weight: 600; color: #546e7a; }
+    .form-group input { padding: 8px 10px; border: 1px solid #cfd8dc; border-radius: 4px; font-size: 13px; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); align-items: center; justify-content: center; }
+    .modal-box { background: #1e1e1e; color: #d4d4d4; width: 780px; max-width: 92vw; border-radius: 6px; padding: 18px; font-family: Consolas, monospace; font-size: 12px; }
+    .modal-header { display: flex; justify-content: space-between; margin-bottom: 12px; color: #fff; font-family: sans-serif; }
+    pre { white-space: pre-wrap; max-height: 420px; overflow-y: auto; line-height: 1.5; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">W</div>
+      <div>
+        <div class="brand-title">Infraestrutura Win</div>
+        <div class="brand-sub">Município de Benavente</div>
+      </div>
+    </div>
+    <div class="nav">
+      <div class="nav-item active" onclick="showSection('dashboard', this)">Dashboard</div>
+      <div class="nav-item" onclick="showSection('templates', this)">Task Templates</div>
+      <div class="nav-item" onclick="showSection('inventory', this)">Inventory (29 Servers)</div>
+      <div class="nav-item" onclick="showSection('settings', this)">Settings (Email M365)</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar-header">
+        <h1 id="page-title">Dashboard</h1>
+        <button class="btn" onclick="runTask('Windows - Auditar Updates (Safe)', 'ALL', true)">▶ Executar Auditoria + Enviar Email</button>
+      </div>
+      <div class="tabs">
+        <div class="tab active" onclick="showSection('dashboard', null)">History</div>
+        <div class="tab" onclick="showSection('templates', null)">Task Templates</div>
+        <div class="tab" onclick="showSection('inventory', null)">Inventory</div>
+        <div class="tab" onclick="showSection('settings', null)">Settings</div>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- HISTORY -->
+      <div id="sec-dashboard" class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Task &amp; Atualizações Detetadas</th>
+              <th>Version</th>
+              <th>Status</th>
+              <th>User</th>
+              <th>Start</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody id="tasks-body"></tbody>
+        </table>
+      </div>
+
+      <!-- TEMPLATES -->
+      <div id="sec-templates" class="card hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Template</th>
+              <th>Script / Ação</th>
+              <th>Alvo</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Windows - Auditar Updates (Safe)</strong></td>
+              <td>Consulta WUA via WinRM e envia relatório M365 para nuno.oliveira@cm-benavente.pt</td>
+              <td>Todos os 29 Windows Servers</td>
+              <td><button class="btn btn-sm" onclick="runTask('Windows - Auditar Updates (Safe)', 'ALL', true)">▶ Run</button></td>
+            </tr>
+            <tr>
+              <td><strong>Windows - Verificar Conectividade WinRM</strong></td>
+              <td>Testa disponibilidade ICMP/WinRM na sub-rede 10.14.1.0/24 (sem email)</td>
+              <td>Todos os 29 Windows Servers</td>
+              <td><button class="btn btn-sm" onclick="runTask('Windows - Verificar Conectividade WinRM', 'ALL', false)">▶ Run</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- INVENTORY -->
+      <div id="sec-inventory" class="card hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Hostname</th>
+              <th>IP</th>
+              <th>Sistema Operativo</th>
+              <th>WinRM (5985)</th>
+              <th>Updates Pendentes</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody id="servers-body"></tbody>
+        </table>
+      </div>
+
+      <!-- SETTINGS -->
+      <div id="sec-settings" class="card hidden">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Servidor SMTP (Microsoft 365)</label>
+            <input type="text" id="cfg-server">
+          </div>
+          <div class="form-group">
+            <label>Porta SMTP (TLS)</label>
+            <input type="number" id="cfg-port">
+          </div>
+          <div class="form-group">
+            <label>Remetente (From)</label>
+            <input type="text" id="cfg-from">
+          </div>
+          <div class="form-group">
+            <label>Utilizador SMTP</label>
+            <input type="text" id="cfg-user">
+          </div>
+          <div class="form-group">
+            <label>Password SMTP (noreply@cm-benavente.pt)</label>
+            <input type="password" id="cfg-pass" placeholder="Insere a password do M365">
+          </div>
+          <div class="form-group">
+            <label>Destinatário dos Relatórios e Tickets</label>
+            <input type="email" id="cfg-to">
+          </div>
+          <div class="form-group">
+            <label>Hora de Auditoria Automática Diária</label>
+            <input type="time" id="cfg-hour">
+          </div>
+          <div class="form-group" style="justify-content:flex-end; flex-direction:row; align-items:flex-end; gap:10px;">
+            <button class="btn" onclick="saveSettings()">Guardar Definições</button>
+            <button class="btn btn-green" onclick="testEmail()">Testar Envio Email</button>
+          </div>
+        </div>
+        <div id="cfg-msg" style="padding: 0 24px 20px 24px; font-size:13px; font-weight:600;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL LOG -->
+  <div id="log-modal" class="modal" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-box">
+      <div class="modal-header">
+        <strong id="modal-title">Output da Tarefa</strong>
+        <button class="btn btn-sm" onclick="document.getElementById('log-modal').style.display='none'">Fechar</button>
+      </div>
+      <pre id="modal-log"></pre>
+    </div>
+  </div>
+
+  <script>
+    let allTasks = [];
+
+    function showSection(name, el) {
+      ['dashboard', 'templates', 'inventory', 'settings'].forEach(s => document.getElementById('sec-' + s).classList.add('hidden'));
+      document.getElementById('sec-' + name).classList.remove('hidden');
+      const titles = {dashboard: 'Dashboard', templates: 'Task Templates', inventory: 'Inventory', settings: 'Settings (Microsoft 365 & Agendamento)'};
+      document.getElementById('page-title').innerText = titles[name];
+      if (el) {
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+        el.classList.add('active');
+      }
+      if (name === 'settings') loadSettings();
+    }
+
+    async function loadSettings() {
+      const res = await fetch('/api/config');
+      const cfg = await res.json();
+      document.getElementById('cfg-server').value = cfg.smtp_server;
+      document.getElementById('cfg-port').value = cfg.smtp_port;
+      document.getElementById('cfg-from').value = cfg.email_from;
+      document.getElementById('cfg-user').value = cfg.smtp_user;
+      document.getElementById('cfg-pass').value = cfg.smtp_pass;
+      document.getElementById('cfg-to').value = cfg.email_to;
+      document.getElementById('cfg-hour').value = cfg.auto_schedule_hour;
+    }
+
+    async function saveSettings() {
+      const payload = {
+        smtp_server: document.getElementById('cfg-server').value,
+        smtp_port: parseInt(document.getElementById('cfg-port').value),
+        email_from: document.getElementById('cfg-from').value,
+        smtp_user: document.getElementById('cfg-user').value,
+        smtp_pass: document.getElementById('cfg-pass').value,
+        email_to: document.getElementById('cfg-to').value,
+        auto_schedule_hour: document.getElementById('cfg-hour').value
+      };
+      await fetch('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+      const msg = document.getElementById('cfg-msg');
+      msg.style.color = '#2e7d32';
+      msg.innerText = 'Configuracoes guardadas com sucesso!';
+    }
+
+    async function testEmail() {
+      await saveSettings();
+      const msg = document.getElementById('cfg-msg');
+      msg.style.color = '#1976d2';
+      msg.innerText = 'A enviar email de teste via Microsoft 365...';
+      const res = await fetch('/api/test-email', {method: 'POST'});
+      const data = await res.json();
+      msg.style.color = data.ok ? '#2e7d32' : '#c62828';
+      msg.innerText = data.message;
+    }
+
+    function renderUpdatesSummary(list) {
+      if (!list || list.length === 0) return '';
+      const rows = list.map(s => {
+        const items = (s.titles || []).map(t => `<li>${t}</li>`).join('');
+        return `<div class="updates-server"><strong>${s.hostname} (${s.ip})</strong> — ${s.count} pendentes:<ul class="updates-list">${items}</ul></div>`;
+      }).join('');
+      return `<div class="updates-box">${rows}</div>`;
+    }
+
+    async function loadData() {
+      const tRes = await fetch('/api/tasks');
+      allTasks = await tRes.json();
+      const tbody = document.getElementById('tasks-body');
+      tbody.innerHTML = allTasks.length === 0
+        ? '<tr><td colspan="6" style="text-align:center;color:#90a4ae;padding:24px;">Sem execucoes registadas. Clica em "Executar Auditoria + Enviar Email" no topo direito para iniciar.</td></tr>'
+        : allTasks.map(t => `
+          <tr>
+            <td>
+              <a class="task-link" onclick="openLog(${t.id})">#${t.id} ← ${t.template_name}</a>
+              <div class="task-sub">Alvo: ${t.target} (clica no título para ver o log completo)</div>
+              ${renderUpdatesSummary(t.updates_summary)}
+            </td>
+            <td>—</td>
+            <td><span class="badge ${t.status}">${t.status === 'Success' ? '✔' : (t.status === 'Failed' ? '✖' : '⟳')} ${t.status}</span></td>
+            <td>${t.user_name}</td>
+            <td>${t.start_time}</td>
+            <td>${t.duration}</td>
+          </tr>
+        `).join('');
+
+      const sRes = await fetch('/api/servers');
+      const servers = await sRes.json();
+      document.getElementById('servers-body').innerHTML = servers.map(s => `
+        <tr>
+          <td><strong>${s.hostname}</strong></td>
+          <td>${s.ip}</td>
+          <td>${s.os}</td>
+          <td><span class="badge ${s.winrm === 'OK' ? 'Success' : 'Failed'}">${s.winrm}</span></td>
+          <td>
+            <strong>${s.pending_updates} pendentes</strong>
+            ${s.pending_list && s.pending_list.length > 0 ? `<ul class="updates-list">${s.pending_list.map(t => `<li>${t}</li>`).join('')}</ul>` : ''}
+          </td>
+          <td><button class="btn btn-sm" onclick="runTask('Windows - Auditar Updates (Safe)', '${s.hostname}', true)">▶ Auditar</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function runTask(template, target, send_email) {
+      await fetch('/api/run', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({template, target, user: 'Nuno Oliveira', send_email})
+      });
+      showSection('dashboard', document.querySelector('.nav-item'));
+      loadData();
+    }
+
+    function openLog(id) {
+      const task = allTasks.find(t => t.id === id);
+      if (!task) return;
+      document.getElementById('modal-title').innerText = `#${task.id} - ${task.template_name} (${task.target})`;
+      document.getElementById('modal-log').innerText = task.output;
+      document.getElementById('log-modal').style.display = 'flex';
+    }
+
+    loadData();
+    setInterval(loadData, 3500);
+  </script>
+</body>
+</html>
