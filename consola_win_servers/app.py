@@ -371,10 +371,15 @@ def api_config():
     if request.method == "POST":
         data = request.json
         cfg = load_config()
+        if not data.get("smtp_pass") or data.get("smtp_pass") == "********":
+            data.pop("smtp_pass", None)
         cfg.update(data)
         save_config(cfg)
         return jsonify({"ok": True})
-    return jsonify(load_config())
+    public = dict(load_config())
+    if public.get("smtp_pass"):
+        public["smtp_pass"] = "********"
+    return jsonify(public)
 
 @app.route("/api/test-email", methods=["POST"])
 def api_test_email():
@@ -413,11 +418,25 @@ def serve_portal():
             return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
     return "Ficheiro resumo_semanal.html não encontrado.", 404
 
+ALLOWED_ORIGINS = {
+    "http://localhost:5050", "http://127.0.0.1:5050",
+    "http://localhost:8765", "http://127.0.0.1:8765",
+    "null",
+}
+
+
+@app.before_request
+def block_foreign_origins():
+    origin = request.headers.get("Origin")
+    if origin and origin not in ALLOWED_ORIGINS:
+        return "Origem não permitida.", 403
+
+
 @app.before_request
 def handle_options_preflight():
     if request.method == "OPTIONS":
         res = app.make_default_options_response()
-        res.headers['Access-Control-Allow-Origin'] = '*'
+        res.headers['Access-Control-Allow-Origin'] = request.headers.get('Origin', 'null')
         res.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS, PUT, DELETE'
         res.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Access-Control-Request-Private-Network'
         res.headers['Access-Control-Allow-Private-Network'] = 'true'
@@ -425,7 +444,8 @@ def handle_options_preflight():
 
 @app.after_request
 def add_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
+    if request.headers.get('Origin') in ALLOWED_ORIGINS:
+        response.headers['Access-Control-Allow-Origin'] = request.headers['Origin']
     response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS, PUT, DELETE'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Access-Control-Request-Private-Network'
     response.headers['Access-Control-Allow-Private-Network'] = 'true'
@@ -434,4 +454,4 @@ def add_cors_headers(response):
 if __name__ == "__main__":
     init_db()
     threading.Thread(target=scheduler_loop, daemon=True).start()
-    app.run(host="0.0.0.0", port=5050, debug=False)
+    app.run(host=os.getenv("CONSOLA_BIND_HOST", "127.0.0.1"), port=5050, debug=False)

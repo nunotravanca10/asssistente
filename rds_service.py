@@ -17,13 +17,47 @@ from sync_real_rds import fetch_live_rds
 from apply_real_rds import apply_real_rds
 
 PORT = 8765
+BIND_HOST = os.getenv("RDS_BIND_HOST", "127.0.0.1")
+ALLOWED_ORIGINS = {
+    f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}",
+    "http://localhost:5050", "http://127.0.0.1:5050",
+    "null",  # página aberta via file://
+}
+_HOST_RE = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
+_USER_RE = re.compile(r"^[A-Za-z0-9._@\\-]{1,64}$")
+_SESSION_RE = re.compile(r"^\d{1,6}$")
+_SAFE_SWITCH_CMD_RE = re.compile(r"^show [A-Za-z0-9 _./:-]{1,80}$")
+SECRET_MASK = "********"
+
+
+def _valid_host(v):
+    return isinstance(v, str) and bool(_HOST_RE.match(v))
+
+
+def _valid_user(v):
+    return isinstance(v, str) and bool(_USER_RE.match(v))
+
+
+def _valid_session(v):
+    return bool(_SESSION_RE.match(str(v)))
+
+
+def _public_config(cfg):
+    """Cópia da configuração sem passwords (nunca enviar segredos ao browser)."""
+    out = dict(cfg or {})
+    if out.get("smtp_pass"):
+        out["smtp_pass"] = SECRET_MASK
+    return out
+
 LATEST_DATA = None
 LAST_FETCH_TIME = 0
 
 def ping_switch_ip(ip, count=4, timeout_ms=1000):
-    cmd = f"ping -n {count} -w {timeout_ms} {ip}"
+    if not _valid_host(ip):
+        return {"ip": ip, "status": "Down", "alive": False, "latency_ms": None, "error": "IP/host inválido."}
+    cmd = ["ping", "-n", str(int(count)), "-w", str(int(timeout_ms)), ip]
     try:
-        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=8)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
         out = res.stdout.upper()
         alive = (res.returncode == 0) and ("TTL=" in out or "RESPOSTA DE" in out or "REPLY FROM" in out)
         match = re.search(r'(?:tempo|time)[=<](\d+)ms', res.stdout, re.IGNORECASE)
@@ -299,18 +333,27 @@ PLINK_EXE = r"C:\Program Files\PuTTY\plink.exe"
 def launch_switch_ssh(ip, user=None, password=None):
     u = user or DEFAULT_SWITCH_USER
     p = password or DEFAULT_SWITCH_PASS
+    if not _valid_host(ip) or not _valid_user(u):
+        return {"status": "error", "error": "IP/host ou utilizador inválido."}
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
     if os.path.exists(PUTTY_EXE):
-        cmd = f'start "" "{PUTTY_EXE}" -ssh -l {u} -pw {p} {ip}'
+        cmd = [PUTTY_EXE, "-ssh", "-l", u, ip]
+        if p:
+            cmd[3:3] = ["-pw", p]
         print(f"[SSH/PuTTY] A abrir PuTTY para {u}@{ip}...")
     else:
-        cmd = f'start cmd.exe /k "title SSH - {u}@{ip} && echo A ligar via SSH a {u}@{ip}... && ssh {u}@{ip}"'
+        cmd = ["ssh", f"{u}@{ip}"]
         print(f"[SSH/OpenSSH] A abrir consola OpenSSH para {u}@{ip}...")
-    subprocess.Popen(cmd, shell=True)
+    subprocess.Popen(cmd, creationflags=flags)
     return {"status": "ok", "message": f"Sessão SSH iniciada para {u}@{ip}", "user": u}
 
 def run_switch_live_command(ip, command, user=None, password=None, timeout_sec=4.0):
     u = user or DEFAULT_SWITCH_USER
     p = password or DEFAULT_SWITCH_PASS
+    if not _valid_host(ip) or not _valid_user(u):
+        return {"status": "error", "error": "IP/host ou utilizador inválido."}
+    if not _SAFE_SWITCH_CMD_RE.match(command or ""):
+        return {"status": "error", "error": "Só são permitidos comandos 'show ...' simples."}
     if not os.path.exists(PLINK_EXE):
         return {"status": "error", "error": f"plink.exe não encontrado em {PLINK_EXE}"}
     
@@ -459,9 +502,11 @@ def execute_shadow_mstsc(server, session_id, control=True, no_consent=True):
     if not os.path.exists(mstsc_path):
         mstsc_path = "mstsc.exe"
 
+    if not _valid_host(server) or not _valid_session(session_id):
+        return {"status": "error", "error": "Servidor ou ID de sessão inválido."}
     # Matar instâncias anteriores ou penduradas de mstsc para evitar bloqueios ao ligar
     try:
-        subprocess.run("taskkill /f /im mstsc.exe", shell=True, capture_output=True)
+        subprocess.run(["taskkill", "/f", "/im", "mstsc.exe"], capture_output=True)
         time.sleep(0.3)
     except Exception:
         pass
@@ -472,12 +517,12 @@ def execute_shadow_mstsc(server, session_id, control=True, no_consent=True):
     if no_consent:
         cmd.append("/noConsentPrompt")
 
-    cmd_str = " ".join(cmd)
+    cmd_str = subprocess.list2cmdline(cmd)
     print(f"[RDS Service] Disparando comando Shadow: {cmd_str}")
 
     try:
         # Usar start para abrir a janela destacada no ambiente de trabalho do utilizador
-        proc = subprocess.Popen(f'start "" {cmd_str}', shell=True)
+        proc = subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         return {"status": "ok", "command": cmd_str, "pid": proc.pid}
     except Exception as e:
         print(f"[RDS Service] Erro ao disparar mstsc: {e}")
@@ -485,7 +530,7 @@ def execute_shadow_mstsc(server, session_id, control=True, no_consent=True):
 
 def execute_kill_mstsc():
     try:
-        res = subprocess.run("taskkill /f /im mstsc.exe", shell=True, capture_output=True, text=True)
+        res = subprocess.run(["taskkill", "/f", "/im", "mstsc.exe"], capture_output=True, text=True)
         return {"status": "ok", "message": "mstsc finalizado", "output": res.stdout}
     except Exception as e:
         return {"status": "error", "error": str(e)}
@@ -495,7 +540,9 @@ def execute_send_message(server, session_id, message):
     if not os.path.exists(msg_path):
         msg_path = "msg.exe"
 
-    cmd = [msg_path, str(session_id), f"/server:{server}", message]
+    if not _valid_host(server) or not _valid_session(session_id):
+        return {"status": "error", "error": "Servidor ou ID de sessão inválido."}
+    cmd = [msg_path, str(session_id), f"/server:{server}", str(message)[:500]]
     print(f"[RDS Service] A enviar mensagem para #{session_id} em {server}: {message}")
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
@@ -506,18 +553,37 @@ def execute_send_message(server, session_id, message):
 class RDSHttpHandler(http.server.BaseHTTPRequestHandler):
     def _set_cors_headers(self):
         req_origin = self.headers.get("Origin", "")
-        origin_val = req_origin if req_origin else "*"
-        self.send_header("Access-Control-Allow-Origin", origin_val)
+        if req_origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", req_origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, HEAD")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Access-Control-Request-Private-Network")
         self.send_header("Access-Control-Allow-Private-Network", "true")
 
+    def _origin_allowed(self):
+        """Recusa pedidos vindos de páginas web de outros sites (CSRF / DNS rebinding)."""
+        origin = self.headers.get("Origin")
+        if origin and origin not in ALLOWED_ORIGINS:
+            self.send_response(403)
+            self.end_headers()
+            return False
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        if host not in ("localhost", "127.0.0.1", "[::1]") and BIND_HOST in ("127.0.0.1", "localhost"):
+            self.send_response(403)
+            self.end_headers()
+            return False
+        return True
+
     def do_OPTIONS(self):
+        if not self._origin_allowed():
+            return
         self.send_response(200)
         self._set_cors_headers()
         self.end_headers()
 
     def do_GET(self):
+        if not self._origin_allowed():
+            return
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
 
@@ -592,7 +658,7 @@ class RDSHttpHandler(http.server.BaseHTTPRequestHandler):
         elif parsed.path.startswith("/api/winservers/tasks") or parsed.path.startswith("/api/tasks"):
             self._send_json(win_servers_manager.get_tasks())
         elif parsed.path.startswith("/api/winservers/config") or parsed.path.startswith("/api/config"):
-            self._send_json(win_servers_manager.load_config())
+            self._send_json(_public_config(win_servers_manager.load_config()))
         elif parsed.path.startswith("/api/rds"):
             data = get_current_rds_data(force=False)
             self._send_json(data)
@@ -634,6 +700,8 @@ class RDSHttpHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        if not self._origin_allowed():
+            return
         parsed = urllib.parse.urlparse(self.path)
         content_len = int(self.headers.get("Content-Length", 0))
         post_data = {}
@@ -689,9 +757,7 @@ class RDSHttpHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"status": "error", "error": "Parâmetro 'ip' em falta."})
                 return
             try:
-                cmd = f'start cmd.exe /k "title SSH - {user}@{ip} && echo A ligar via SSH a {user}@{ip}... && ssh {user}@{ip}"'
-                subprocess.Popen(cmd, shell=True)
-                self._send_json({"status": "ok", "message": f"Janela SSH iniciada para {user}@{ip}"})
+                self._send_json(launch_switch_ssh(ip, user=user))
             except Exception as e:
                 self._send_json({"status": "error", "error": str(e)})
         elif parsed.path.startswith("/api/winservers/run") or parsed.path.startswith("/api/run"):
@@ -703,6 +769,8 @@ class RDSHttpHandler(http.server.BaseHTTPRequestHandler):
             task_id = win_servers_manager.create_and_run_task(template, target, user, send_email, recipient_email)
             self._send_json({"id": task_id, "status": "Running"})
         elif parsed.path.startswith("/api/winservers/config") or parsed.path.startswith("/api/config"):
+            if not post_data.get("smtp_pass") or post_data.get("smtp_pass") == SECRET_MASK:
+                post_data["smtp_pass"] = win_servers_manager.load_config().get("smtp_pass", "")
             win_servers_manager.save_config(post_data)
             self._send_json({"ok": True})
         elif parsed.path.startswith("/api/winservers/test-email") or parsed.path.startswith("/api/test-email"):
@@ -776,7 +844,7 @@ def start_auto_sync(interval_seconds=30):
 def start_rds_server(port=PORT, auto_sync=False):
     server = None
     try:
-        server = http.server.ThreadingHTTPServer(("0.0.0.0", port), RDSHttpHandler)
+        server = http.server.ThreadingHTTPServer((BIND_HOST, port), RDSHttpHandler)
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
         print(f"[RDS Service] Servidor HTTP ativo em http://127.0.0.1:{port} e http://localhost:{port}")

@@ -854,6 +854,9 @@ def load_windows_servers_data(base_dir):
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
                 data["config"] = json.load(f)
+            # Nunca embutir segredos no HTML gerado
+            for k in ("smtp_pass", "password", "api_key"):
+                data["config"].pop(k, None)
         except Exception:
             pass
 
