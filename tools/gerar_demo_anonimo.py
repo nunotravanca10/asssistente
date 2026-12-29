@@ -90,6 +90,16 @@ def synth_payload(d):
             shortDesc=f"Ocorrência de exemplo {i+1}",
             acknowledgedBy="Técnico Demo" if mine else "Por atribuir (Grupo INFOR)",
             userGroup="INFOR",
+            # campos do ticket completo: nunca copiar texto livre, moradas ou coordenadas reais
+            category=cats[i % len(cats)],
+            action="",
+            note="Nota de exemplo." if x.get("note") else "",
+            itemGroup="",
+            location=(
+                {"street": "Rua de Exemplo", "number": str(i + 1), "city": "Cidade Exemplo", "lat": "38.9800", "lon": "-8.8100"}
+                if (x.get("location") or {}).get("street") or (x.get("location") or {}).get("city")
+                else {"street": "", "number": "", "city": "", "lat": "", "lon": ""}
+            ),
         )
         ics.append(v)
     out["infracontrol"] = ics

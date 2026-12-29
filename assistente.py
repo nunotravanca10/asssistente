@@ -415,6 +415,12 @@ def fetch_infracontrol_issues(user_email: str = INFRACONTROL_USER_EMAIL) -> list
             created_raw = (item.findtext("n:CreatedUtc", "", ns) or "").strip()
             deadline_raw = (item.findtext("n:DeadlineUtc", "", ns) or "").strip()
 
+            def _tx(path: str) -> str:
+                return (item.findtext(path, "", ns) or "").strip()
+
+            def _fmt_dt(s: str) -> str:
+                return f"{s[8:10]}/{s[5:7]}/{s[0:4]} {s[11:16]}" if len(s) >= 16 and s[4] == "-" else ""
+
             def _fmt_iso(s: str) -> str:
                 if len(s) >= 16 and s[4] == "-":
                     return f"{s[8:10]}/{s[5:7]}/{s[0:4]} {s[11:16]}"
@@ -435,6 +441,26 @@ def fetch_infracontrol_issues(user_email: str = INFRACONTROL_USER_EMAIL) -> list
                     "createdRaw": created_raw,
                     "created": _fmt_iso(created_raw),
                     "deadline": _fmt_iso(deadline_raw) if deadline_raw else "---",
+                    # --- ticket completo (janela de duplo clique no painel) ---
+                    "category": _tx("n:Category"),
+                    "typeText": _tx("n:Type/n:Text"),
+                    "action": _tx("n:Action"),
+                    "acknowledged": _fmt_dt(_tx("n:AcknowledgedUtc")),
+                    "incident": _fmt_dt(_tx("n:IncidentUtc")),
+                    "lastModified": _fmt_dt(_tx("n:LastModifiedUtc")),
+                    "pendingUntil": _fmt_dt(_tx("n:PendingUntilUtc")),
+                    "isPublic": _tx("n:Public").lower() == "true",
+                    "confidential": _tx("n:Confidential").lower() == "true",
+                    "dataProtection": _tx("n:DataProtectionClassificationStatus"),
+                    "itemGroup": _tx("n:ItemGroup"),
+                    "note": _tx("n:Note"),
+                    "location": {
+                        "street": _tx("n:Location/n:StreetName"),
+                        "number": _tx("n:Location/n:StreetNumber"),
+                        "city": _tx("n:Location/n:City"),
+                        "lat": _tx("n:Location/n:Coordinate/n:X"),
+                        "lon": _tx("n:Location/n:Coordinate/n:Y"),
+                    },
                 }
             )
 
@@ -730,7 +756,8 @@ def analyze_with_gemini(emails, events, gemini_api_key: str, infracontrol=None) 
         if ic.get("scope") == "minhas"
     ]
 
-    ai_client = genai.Client(api_key=gemini_api_key)
+    # limite de tempo por pedido (ms): sem isto um modelo sem resposta bloqueava o ciclo para sempre
+    ai_client = genai.Client(api_key=gemini_api_key, http_options={"timeout": 45000})
     prompt = f"""
     Analisa os seguintes {len(emails)} emails recebidos hoje (organizados por pastas), as {len(minhas_ic)} ocorrências ativas no Infracontrol atribuídas ao Nuno e os eventos da semana.
     1. Extrai 4 a 6 tarefas ou avisos mais importantes e acionáveis na chave "actions" (indica a pasta ou [Infracontrol #ID] entre parênteses retos).
